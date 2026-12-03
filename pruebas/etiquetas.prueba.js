@@ -8,6 +8,11 @@
  *  - Códigos de barras: dígito verificador, estructura EAN-13 / EAN-8 / UPC-A
  *    y Code 128 (los códigos generados además se leyeron con el lector de
  *    macOS al hacer este módulo).
+ *  - QR: el del negocio viene tal cual su imagen (buscadores, formato nivel M);
+ *    el generador: tamaño según el texto, formato y cuadrícula exacta (leída
+ *    con el lector de macOS).
+ *  - Rollos de 3 por fila: configuración (ancho de la fila hasta 104 mm) y
+ *    comandos de una fila completa.
  *  - Impresión: comandos TSPL y ZPL exactos, validaciones, envío por la red a
  *    una impresora simulada y, en Windows, el envío por USB (cola RAW).
  *
@@ -270,6 +275,52 @@ async function correr() {
     return '107 símbolos';
   });
 
+  console.log('\nQR');
+  const QR = vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'interfaz', 'js', 'qr.js'), 'utf8') + '\nQR;', { TextEncoder });
+  const ENLACE = 'https://essentiagym.com/inauguracion/gran-apertura-udfNeO6E4ePp';
+  /** Información de formato (las dos copias) y buscadores de una cuadrícula. */
+  const NIVEL_M = ['101010000010010', '101000100100101', '101111001111100', '101101101001011', '100010111111001', '100000011001110', '100111110010111', '100101010100000'];
+  function revisarQR(m) {
+    const n = m.length;
+    const buscador = (f0, c0) => { for (let f = 0; f < 7; f++) for (let c = 0; c < 7; c++) { const d = Math.max(Math.abs(f - 3), Math.abs(c - 3)); if (m[f0 + f][c0 + c] !== (d !== 2)) return false; } return true; };
+    ok(buscador(0, 0) && buscador(0, n - 7) && buscador(n - 7, 0), 'buscadores');
+    for (let i = 8; i < n - 8; i++) ok(m[6][i] === (i % 2 === 0) && m[i][6] === (i % 2 === 0), 'sincronización en ' + i);
+    const b = (f, c) => (m[f][c] ? 1 : 0);
+    let a = 0, z = 0;
+    for (let i = 0; i <= 5; i++) a |= b(i, 8) << i;
+    a |= b(7, 8) << 6; a |= b(8, 8) << 7; a |= b(8, 7) << 8;
+    for (let i = 9; i < 15; i++) a |= b(8, 14 - i) << i;
+    for (let i = 0; i < 8; i++) z |= b(8, n - 1 - i) << i;
+    for (let i = 8; i < 15; i++) z |= b(n - 15 + i, 8) << i;
+    const mascara = NIVEL_M.indexOf(a.toString(2).padStart(15, '0'));
+    ok(a === z && mascara >= 0 && b(n - 8, 8) === 1, 'formato ' + a.toString(2));
+    return mascara;
+  }
+  await prueba('El QR que mandó el negocio viene tal cual su imagen (versión 5, nivel M)', () => {
+    const m = QR.deTexto(etiquetas.QR_NEGOCIO);
+    ok(m.length === 37 && m.every((f) => f.length === 37), 'tamaño');
+    const huella = require('crypto').createHash('sha256').update(etiquetas.QR_NEGOCIO).digest('hex');
+    const mascara = revisarQR(m);
+    ok(mascara === 5 && etiquetas.BASE.qrMatriz === etiquetas.QR_NEGOCIO && etiquetas.BASE.qrTexto === ENLACE, 'máscara ' + mascara);
+    return '37 × 37 · máscara ' + mascara + ' · ' + huella.slice(0, 12);
+  });
+  await prueba('El generador hace el mismo enlace con una cuadrícula que leyó el lector (versión 5, nivel M)', () => {
+    const m = QR.codificar(ENLACE);
+    const n = m.length;
+    const huella = require('crypto').createHash('sha256').update(QR.aTexto(m)).digest('hex');
+    ok(n === 37 && huella === 'aeb46db0643cd226603ed2f6959c00a133eea4572d79690ed0f17a7c365188c1', n + ' · ' + huella);
+    return 'máscara ' + revisarQR(m);
+  });
+  await prueba('QR: crece con el texto, se guarda y se recupera igual, y avisa si no cabe', () => {
+    const tamanos = [1, 30, 100, 200].map((k) => QR.codificar('x'.repeat(k)).length);
+    ok(JSON.stringify(tamanos) === '[21,29,41,57]', tamanos.join(','));
+    const m = QR.codificar('Besalú Mercat · ₡1 250');
+    ok(JSON.stringify(QR.deTexto(QR.aTexto(m))) === JSON.stringify(m), 'ida y vuelta');
+    falla(() => QR.codificar('x'.repeat(300)), 'demasiado largo');
+    falla(() => QR.codificar(''), 'Escriba el enlace');
+    return tamanos.join(' · ') + ' cuadritos';
+  });
+
   console.log('\nImpresión (SAT TT448-2)');
   await prueba('Configuración: valida tamaños, IP de la red local y lenguaje', () => {
     falla(() => etiquetas.guardar({ ancho: 110 }), 'Ancho de la etiqueta');
@@ -281,6 +332,34 @@ async function correr() {
     ok(c.modelo === 'SAT TT448-2 USE' && c.ip === '192.168.1.50' && etiquetas.leer().oscuridad === 10);
     ok(etiquetas.ipLocal('10.0.0.8') && etiquetas.ipLocal('172.20.1.1') && !etiquetas.ipLocal('172.32.0.1') && etiquetas.ipLocal('127.0.0.1'));
     return c.ancho + ' × ' + c.alto + ' mm · ' + c.ip;
+  });
+
+  await prueba('Rollo de 3 por fila y QR: la fila cabe en 104 mm y el QR se valida', () => {
+    ok(etiquetas.leer().columnas === 1 && etiquetas.leer().qrTexto === ENLACE && etiquetas.leer().qrMatriz === etiquetas.QR_NEGOCIO, 'por omisión: 1 por fila y el QR del negocio');
+    const c = etiquetas.guardar({ ancho: 31.75, alto: 25.4, columnas: 3, separacionColumnas: 3.2, separacion: 3.2 });
+    ok(c.columnas === 3 && c.ancho === 31.75 && etiquetas.leer().separacionColumnas === 3.2);
+    falla(() => etiquetas.guardar({ ancho: 35, columnas: 3, separacionColumnas: 3 }), 'miden 111 mm');
+    falla(() => etiquetas.guardar({ columnas: 4 }), 'Etiquetas por fila');
+    falla(() => etiquetas.guardar({ columnas: 2.5 }), 'Etiquetas por fila');
+    falla(() => etiquetas.guardar({ qrMatriz: '0101\n1010' }), 'El QR no es válido');
+    const m = QR.aTexto(QR.codificar('https://besalu.cr'));
+    ok(etiquetas.guardar({ qrMatriz: m, qrTexto: '' }).qrMatriz === m && etiquetas.leer().qrTexto === '', 'QR cargado de una imagen');
+    ok(etiquetas.guardar({ qrLeyenda: '  ' + 'Escanéame '.repeat(6) }).qrLeyenda.length === 40, 'texto del QR recortado');
+    etiquetas.guardar({ qrMatriz: etiquetas.QR_NEGOCIO, qrTexto: ENLACE, qrLeyenda: '' });
+    const b = fila("SELECT detalle FROM bitacora WHERE accion = 'etiquetas_configuradas' ORDER BY id DESC LIMIT 1");
+    ok(JSON.parse(b.detalle).tamano === '31.75×25.4 ×3 por fila', b.detalle);
+    return 'fila de ' + (3 * 31.75 + 2 * 3.2) + ' mm';
+  });
+
+  await prueba('Una fila de 3 va como una sola imagen del ancho del rollo (TSPL)', () => {
+    const anchoPx = Math.round(101.65 * 8), altoPx = Math.round(25.4 * 8), bpf = Math.ceil(anchoPx / 8);
+    const filaImg = new Uint8Array(bpf * altoPx).fill(0x0f);
+    const t = etiquetas.validarTrabajo({ ancho: 101.65, alto: 25.4, etiquetas: [{ anchoPx, altoPx, datos: filaImg, copias: 2 }] });
+    const txt = etiquetas.comandosTspl(etiquetas.leer(), t).toString('latin1');
+    ok(txt.startsWith('SIZE 101.7 mm,25.4 mm\r\nGAP 3.2 mm,0 mm\r\n') && txt.includes('BITMAP 0,0,102,203,0,') && txt.trimEnd().endsWith('PRINT 1,2'), txt.slice(0, 60));
+    falla(() => etiquetas.validarTrabajo({ ancho: 105, alto: 25.4, etiquetas: [{ anchoPx, altoPx, datos: filaImg, copias: 1 }] }), 'Ancho de la etiqueta');
+    etiquetas.guardar({ ancho: 50, alto: 25, columnas: 1, separacion: 2 });
+    return anchoPx + ' × ' + altoPx + ' puntos';
   });
 
   const W = 400, H = 200;   // 50 × 25 mm a 8 puntos por mm

@@ -338,11 +338,25 @@ td.acciones{white-space:nowrap;}
 .plantilla-etq{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;padding:12px;border-radius:16px;border:1.5px solid var(--line);background:rgba(255,255,255,.75);cursor:pointer;font:inherit;color:var(--ink);transition:border-color .15s,box-shadow .15s;}
 .plantilla-etq:hover{border-color:var(--line-2);}
 .plantilla-etq.sel{border-color:var(--ink);box-shadow:var(--sh-sm);}
-.plantilla-etq .muestra{width:100%;aspect-ratio:2/1;border-radius:6px;border:1px solid var(--line);margin-bottom:6px;image-rendering:pixelated;background:#fff;}
+.plantilla-etq .muestra{width:100%;aspect-ratio:2/1;object-fit:contain;border-radius:6px;border:1px solid var(--line);margin-bottom:6px;image-rendering:pixelated;background:#ece9e2;}
 .grid-etq{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:16px;align-items:start;}
 .grid-etq tr.sel td{background:var(--accent-soft);}
 .vista-etq{display:flex;justify-content:center;padding:18px;border-radius:14px;background:repeating-linear-gradient(45deg,rgba(18,22,34,.035) 0 10px,transparent 10px 20px);}
 canvas.etiqueta{width:100%;max-width:460px;height:auto;background:#fff;border-radius:8px;box-shadow:0 1px 2px rgba(18,22,34,.12),0 8px 24px rgba(18,22,34,.08);image-rendering:pixelated;}
+/* Rollos de varias etiquetas por fila: la fila sobre el papel del rollo */
+.fila-etq{display:flex;flex-direction:column;align-items:center;gap:6px;margin-top:14px;}
+.fila-etq__rollo{display:flex;gap:7px;padding:8px 9px;border-radius:10px;background:#e4e0d7;box-shadow:inset 0 1px 2px rgba(18,22,34,.08);}
+.fila-etq__rollo > *{width:104px;height:auto;border-radius:4px;background:#fff;image-rendering:pixelated;box-shadow:0 1px 2px rgba(18,22,34,.14);}
+.fila-etq__rollo > .fila-etq__vacia{background:rgba(255,255,255,.45);box-shadow:none;outline:1.5px dashed rgba(18,22,34,.16);outline-offset:-1.5px;}
+/* QR de las etiquetas */
+.qr-lienzo{display:block;width:96px;height:96px;border-radius:8px;border:1px solid var(--line-2);background:#fff;image-rendering:pixelated;flex:none;}
+.qr-lienzo--vacio{display:grid;place-items:center;font-weight:800;color:var(--ink-3);border-style:dashed;}
+.qr-estado{display:flex;align-items:center;gap:14px;padding:12px;margin-bottom:14px;border-radius:14px;background:rgba(255,255,255,.6);border:1px solid var(--line);}
+.qr-estado .qr-lienzo{width:72px;height:72px;}
+.seccion-qr{margin-top:16px;padding-top:14px;border-top:1px solid var(--line);}
+.seccion-qr h3{margin:0 0 10px;font-size:14px;font-weight:700;letter-spacing:-.01em;}
+.qr-editor{display:grid;grid-template-columns:auto minmax(0,1fr);gap:16px;align-items:start;}
+.qr-editor .qr-lienzo{width:120px;height:120px;}
 .logo-vista{display:flex;flex-direction:column;gap:8px;align-items:center;margin:6px 0 14px;}
 .logo-vista canvas.etiqueta{max-width:340px;}
 @media (max-width:1100px){ .grid-etq{grid-template-columns:1fr;} }

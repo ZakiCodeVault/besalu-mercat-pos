@@ -19,6 +19,51 @@ const crypto = require('crypto');
 const { execFile } = require('child_process');
 const { leerConfig, escribirConfig, registrar } = require('./datos/conexion');
 
+/**
+ * El QR que mandó el negocio, tal cual (leído de su imagen, cuadrito por
+ * cuadrito): versión 5, nivel M. Lleva a
+ * https://essentiagym.com/inauguracion/gran-apertura-udfNeO6E4ePp
+ */
+const QR_NEGOCIO = [
+  '1111111000111001001100011111001111111',
+  '1000001010111000001100000000001000001',
+  '1011101011101100100111101010101011101',
+  '1011101011010011110111001100101011101',
+  '1011101000100010001110010000101011101',
+  '1000001001011101101011100010101000001',
+  '1111111010101010101010101010101111111',
+  '0000000011011011000101010010000000000',
+  '1000001011000110001011111100111001110',
+  '0011100001111110010011100001110111110',
+  '0101111111100100010010111111111100011',
+  '1010000110010001100000010011111111001',
+  '0110001101110000100110001000101100001',
+  '0001110010100101011110011011110101000',
+  '1010011110001101010011000011011111011',
+  '0010110010111101011010000010011101101',
+  '1110101111000010100001010111011010101',
+  '0000100111000000011010101100100000010',
+  '1000111111101101000011110111011011001',
+  '0000000000001010001110101010110001001',
+  '1100001110101011011100101111111010100',
+  '0010110011010011001101010011010010110',
+  '0001001100110011101000100011011111011',
+  '0010000101011110000101010011101111011',
+  '1001101000011001111101001100101100011',
+  '1011100000001000110000000111100101000',
+  '1010111100101010010011111011001011011',
+  '1000100111101011000010010001010011110',
+  '1000101101111110010010111100111110110',
+  '0000000011000011111110010000100010000',
+  '1111111000110111100101110110101010001',
+  '1000001001011011011010111001100010011',
+  '1011101000101101100001001111111110110',
+  '1011101001100110101000001101111001110',
+  '1011101000001001110100101110000000001',
+  '1000001001001000000110101000011011001',
+  '1111111011001111000000011000110100001'
+].join('\n');
+
 const PUNTOS_POR_MM = 8;   // 203 dpi
 const ANCHO_MAXIMO_MM = 104;
 const BASE = {
@@ -27,11 +72,18 @@ const BASE = {
   impresora: '',         // nombre de la impresora en Windows
   ip: '', puerto: 9100,
   lenguaje: 'tspl',      // 'tspl' (propio de la impresora) | 'zpl'
-  ancho: 50, alto: 25,   // mm, tamaño de la etiqueta del rollo
-  separacion: 2,         // mm entre etiquetas (gap)
+  ancho: 50, alto: 25,   // mm, tamaño de UNA etiqueta del rollo
+  columnas: 1,           // etiquetas por fila (rollos de 2 o 3 a lo ancho)
+  separacionColumnas: 3.2,   // mm entre una etiqueta y la de al lado (en rollos de varias por fila)
+  separacion: 2,         // mm entre una fila y la siguiente (gap)
   oscuridad: 8,          // 0 a 15
   velocidad: 4,          // pulgadas por segundo (la TT448-2 llega a 5)
-  corrimientoX: 0, corrimientoY: 0   // mm, para centrar si el rollo queda corrido
+  corrimientoX: 0, corrimientoY: 0,   // mm, para centrar si el rollo queda corrido
+  // El QR de las etiquetas: la cuadrícula de 0 y 1 tal cual (de una imagen) o,
+  // si no hay, el sistema lo genera del enlace. Viene con el que mandó el negocio.
+  qrTexto: 'https://essentiagym.com/inauguracion/gran-apertura-udfNeO6E4ePp',
+  qrMatriz: QR_NEGOCIO,
+  qrLeyenda: ''          // texto corto debajo del QR en la plantilla "Solo el QR"
 };
 
 function leer() { return Object.assign({}, BASE, leerConfig('etiquetas', {})); }
@@ -63,12 +115,24 @@ function guardar(nuevo) {
   c.separacion = numero(c.separacion, 0, 10, 'Separación entre etiquetas (mm)');
   c.oscuridad = numero(c.oscuridad, 0, 15, 'Oscuridad', true);
   c.velocidad = numero(c.velocidad, 2, 5, 'Velocidad', true);
-  c.corrimientoX = numero(c.corrimientoX, -5, 5, 'Corrimiento horizontal (mm)');
-  c.corrimientoY = numero(c.corrimientoY, -5, 5, 'Corrimiento vertical (mm)');
+  c.corrimientoX = numero(c.corrimientoX, -10, 10, 'Corrimiento horizontal (mm)');
+  c.corrimientoY = numero(c.corrimientoY, -10, 10, 'Corrimiento vertical (mm)');
+  c.columnas = numero(c.columnas, 1, 3, 'Etiquetas por fila', true);
+  c.separacionColumnas = numero(c.separacionColumnas, 0, 10, 'Separación entre columnas (mm)');
+  const fila = c.columnas * c.ancho + (c.columnas - 1) * c.separacionColumnas;
+  if (fila > ANCHO_MAXIMO_MM + 0.01) throw new Error('Las ' + c.columnas + ' etiquetas por fila miden ' + mm(fila) + ' mm y la impresora imprime hasta ' + ANCHO_MAXIMO_MM + ' mm');
+  c.qrTexto = String(c.qrTexto || '').trim().slice(0, 300);
+  c.qrLeyenda = String(c.qrLeyenda || '').trim().slice(0, 40);
+  c.qrMatriz = String(c.qrMatriz || '').trim();
+  if (c.qrMatriz) {
+    const filas = c.qrMatriz.split('\n');
+    const n = filas.length;
+    if (n < 21 || n > 177 || (n - 17) % 4 || !filas.every((f) => f.length === n && /^[01]+$/.test(f))) throw new Error('El QR no es válido');
+  }
   const final = {};
   for (const k of Object.keys(BASE)) final[k] = c[k];
   escribirConfig('etiquetas', final);
-  registrar('etiquetas_configuradas', { conexion: final.conexion, lenguaje: final.lenguaje, tamano: final.ancho + '×' + final.alto });
+  registrar('etiquetas_configuradas', { conexion: final.conexion, lenguaje: final.lenguaje, tamano: final.ancho + '×' + final.alto + (final.columnas > 1 ? ' ×' + final.columnas + ' por fila' : '') });
   return final;
 }
 
@@ -232,4 +296,4 @@ async function imprimir(trabajo, impresorasInstaladas) {
   return { copias, bytes: datos.length };
 }
 
-module.exports = { BASE, PUNTOS_POR_MM, ANCHO_MAXIMO_MM, leer, guardar, validarTrabajo, comandos, comandosTspl, comandosZpl, imprimir, enviarRed, enviarWindows, ipLocal };
+module.exports = { BASE, QR_NEGOCIO, PUNTOS_POR_MM, ANCHO_MAXIMO_MM, leer, guardar, validarTrabajo, comandos, comandosTspl, comandosZpl, imprimir, enviarRed, enviarWindows, ipLocal };

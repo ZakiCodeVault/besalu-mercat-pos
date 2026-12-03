@@ -207,6 +207,7 @@ besalu-mercat-pos/
 │       ├── proveedores.js      ← Ficha de proveedores y la elección del proveedor en compras.
 │       ├── etiquetas.js        ← Plantillas, vista previa a 203 dpi, logos e impresión.
 │       ├── codigo-barras.js    ← EAN-13, EAN-8, UPC-A y Code 128 (sin librerías).
+│       ├── qr.js               ← Genera QR (nivel M) y lee la cuadrícula de la imagen de un QR.
 │       ├── reportes.js · cierre.js · ajustes.js
 │       ├── hacienda.js         ← Configuración (Hacienda y correo), indicador y estado
 │       │                         por comprobante (incluido el correo al cliente).
@@ -222,7 +223,7 @@ besalu-mercat-pos/
 │   ├── datos.prueba.js         ← Reglas fiscales, protecciones, respaldos, velocidad.
 │   ├── usuarios.prueba.js      ← Usuarios, PIN, permisos, autorizaciones y relevos de caja.
 │   ├── inventario.prueba.js    ← Órdenes de compra, recepciones, existencias, copias y Excel.
-│   ├── etiquetas.prueba.js     ← Proveedores, marcas y SKU, códigos de barras, TSPL/ZPL y envío.
+│   ├── etiquetas.prueba.js     ← Proveedores, marcas y SKU, códigos de barras, QR, TSPL/ZPL y envío.
 │   ├── hacienda.prueba.js      ← XML, firma, envío, rechazos, Mensaje Receptor, sin internet,
 │   │                             producción.
 │   ├── correo.prueba.js        ← Factura al correo: adjuntos, PDF, reintentos, TLS.
@@ -440,11 +441,14 @@ como en la vista previa.
 2. Calibrarla con el rollo puesto: mantener presionado **FEED** hasta que avance
    unas etiquetas.
 3. *Etiquetas → Configurar impresora*: elegir **USB** (y la impresora de
-   Windows) o **Cable de red** (IP y puerto 9100), el tamaño del rollo, la
-   separación entre etiquetas (normalmente 2 mm) y la oscuridad.
+   Windows) o **Cable de red** (IP y puerto 9100), el tamaño del rollo, cuántas
+   etiquetas trae por fila, la separación entre etiquetas (normalmente 2 o 3 mm)
+   y la oscuridad.
 4. **Etiqueta de prueba**: debe salir un marco completo, el texto y un código de
-   barras que el lector de la caja lea como `123456789012`. Si sale corrida, se
-   ajusta el corrimiento en mm.
+   barras que el lector de la caja lea como `123456789012` (en etiquetas chicas,
+   `12345670`). En rollos de varias por fila sale una fila completa, cada
+   etiqueta con su marco y su número de columna. Si sale corrida, se ajusta el
+   corrimiento en mm.
 
 **Imprimir:** elegir la plantilla y el tamaño, escanear los productos, poner las
 copias e **Imprimir**. También se mandan desde **Inventario** (botón de
@@ -453,6 +457,7 @@ por unidad recibida).
 
 | Plantilla | Lleva |
 |---|---|
+| Solo el QR | Solo el QR del negocio, en grande (sin producto ni precio; texto debajo opcional) |
 | Producto con marca | Logo de la marca, nombre, SKU, código de barras y precio con IVA en bloque negro |
 | Precio de góndola | Nombre, precio muy grande, logo y banda "IVA incluido" con el SKU |
 | Código de barras | Código de barras grande, nombre, precio y SKU |
@@ -468,7 +473,27 @@ recorta, se pasa a grises y se ve cómo queda impreso en negro, con una barra de
 el lector de la caja lo lea igual: EAN-13, UPC-A o EAN-8 si el código es válido,
 y Code 128 para códigos internos. Las barras nunca son más delgadas de 0,25 mm
 (2 puntos); si en un tamaño chico no caben, la etiqueta se reacomoda o imprime
-el número (y la vista previa lo avisa).
+el número (y la vista previa lo avisa). En etiquetas angostas el margen blanco
+a los lados del código puede bajar a 5 módulos (la etiqueta tiene su borde y la
+separación del rollo alrededor).
+
+**Rollo de 3 por fila (1¼ × 1 pulg).** En *Tamaño del rollo* está **1¼ × 1 pulg
+· 3 por fila** (31,75 × 25,4 mm, 3,2 mm entre una y otra). El sistema acomoda
+las etiquetas de 3 en 3 y cada fila sale como una sola imagen de 101,7 mm; las
+filas iguales seguidas van como copias. Si la última fila no se llena, los
+espacios quedan en blanco (el total lo avisa). La vista previa muestra cómo sale
+la primera fila. Otros rollos de 2 o 3 por fila se configuran en *Configurar
+impresora → Etiquetas por fila* (la fila completa no puede pasar de 104 mm).
+
+**QR (plantilla "Solo el QR").** Imprime únicamente el QR, sin precio ni
+producto: se pone cuántas y listo (en el rollo de 3 por fila sale de 18,5 mm,
+centrado en cada etiqueta). Viene cargado **el QR que mandó el negocio, cuadrito
+por cuadrito** (lleva a la página de la gran apertura de Essentia Gym). Se
+cambia en *Configurar impresora → Código QR de las etiquetas*: escribiendo otro
+enlace (el sistema genera el QR) o con **Cargar imagen del QR…** (una imagen
+nítida y derecha del QR, no una foto). Cada cuadrito mide puntos enteros de la
+impresora para que el celular lo lea bien; si no cabe legible, la vista previa
+lo avisa.
 
 ---
 
@@ -766,15 +791,15 @@ donde se esté trabajando, y no se buscan actualizaciones.
 ## Pruebas
 
 ```bash
-npm run prueba            # todas juntas (246 pruebas)
+npm run prueba            # todas juntas (253 pruebas)
 npm run prueba:actualizacion # 6 pruebas: una base de la v2.4.0 se actualiza sin perder nada
 npm run prueba:datos      # 40 pruebas de reglas fiscales y protecciones
 npm run prueba:usuarios   # 9 pruebas de usuarios, PIN, permisos y relevos de caja
 npm run prueba:inventario # 24 pruebas de órdenes de compra, existencias y copias
-npm run prueba:etiquetas  # 19 pruebas de proveedores, marcas, códigos de barras e impresión
+npm run prueba:etiquetas  # 24 pruebas de proveedores, marcas, códigos de barras, QR e impresión
 npm run prueba:hacienda   # 50 pruebas de la conexión con Hacienda
 npm run prueba:correo     # 25 pruebas del envío de facturas por correo
-npm run prueba:app        # 73 pruebas con la app real, de punta a punta
+npm run prueba:app        # 75 pruebas con la app real, de punta a punta
 ```
 
 Todas usan una carpeta temporal y **no tocan** los datos del negocio. Las de
@@ -816,8 +841,12 @@ que la copia completa lleva todo eso; la tabla completa de Code 128 y la
 estructura de EAN-13, EAN-8 y UPC-A; los comandos TSPL (imagen invertida, copias)
 y ZPL exactos; las validaciones antes de imprimir; el envío por la red a una
 impresora simulada (byte por byte) y el aviso si está apagada; y, en Windows, la
-cola RAW por USB. Los códigos de barras generados también se leyeron con el
-lector de códigos de macOS (EAN-13, EAN-8, UPC-A y Code 128 de varios largos).
+cola RAW por USB; el QR del negocio tal cual su imagen (buscadores, formato
+nivel M) y el generador de QR (tamaño según el texto, formato y la cuadrícula
+exacta); el rollo de 3 por fila (la fila no pasa de 104 mm) y los comandos de
+una fila completa. Los códigos de barras y QR generados también se leyeron con
+el lector de códigos de macOS (EAN-13, EAN-8, UPC-A, Code 128 de varios largos
+y el QR en cada tamaño de etiqueta).
 
 **`prueba:hacienda`** comprueba: que IVA = base × tarifa en 20 000 montos al
 azar y que el total del XML es lo cobrado; la lectura de la llave y el PIN; que
@@ -864,7 +893,8 @@ recepción, cerrar con faltante, anular lo ya vendido (aviso de negativo),
 También crea un **proveedor** con su lista, registra una **compra escaneando**
 (con su costo y cambiando el precio de venta), pone **SKU, marca y logo** a un
 producto e imprime sus **etiquetas** desde Inventario a una impresora de red
-simulada, revisando lo que le llega.
+simulada, revisando lo que le llega; después elige el rollo **1¼ × 1 de 3 por
+fila** e imprime **Solo el QR** (el QR exacto del negocio, de 3 en 3).
 Con `BESALU_CAPTURAS=<carpeta>` guarda capturas de esas pantallas para
 revisarlas.
 

@@ -551,6 +551,43 @@ async function correr() {
   if (iBmp > 0) for (const b of enviado.subarray(iBmp + marcaBmp.length, iBmp + marcaBmp.length + 50 * 200)) for (let k = 0; k < 8; k++) if (!((b >> k) & 1)) negros++;
   verificar('Etiqueta "Producto con marca" desde Inventario: llega a la impresora en TSPL (50 × 25 mm, 3 copias)', vistaEtq.plantilla === 'marca' && vistaEtq.filas === 1 &&
     txt.startsWith('SIZE 50 mm,25 mm\r\n') && iBmp > 0 && txt.includes('PRINT 1,3') && negros > 3000 && negros < 50000, enviado.length + ' bytes · ' + negros + ' puntos negros');
+
+  // ---- Rollo 1¼ × 1 pulg de 3 por fila: "Solo el QR" (el QR que mandó el negocio) ----
+  const recibido3 = [];
+  const impresora3 = net.createServer((sk) => sk.on('data', (d) => recibido3.push(d)));
+  await new Promise((r) => impresora3.listen(0, '127.0.0.1', r));
+  const imprimirYEsperar = async (prints) => {
+    recibido3.length = 0;
+    await js(`__boton('Imprimir', document.querySelector('#v-etiquetas .grid-etq')).click(); true`);
+    for (let i = 0; i < 50 && (Buffer.concat(recibido3).toString('latin1').match(/PRINT/g) || []).length < prints; i++) await esperar(100);
+    await esperar(200);
+    return Buffer.concat(recibido3).toString('latin1');
+  };
+  await js(`(async () => { Etiquetas.config = await BESALU.etiquetas.guardarConfig({ puerto: ${impresora3.address().port} }); renderEtiquetas(); })(); true`);
+  await hasta(`!!document.querySelector('[data-tamanos]')`);
+  await js(`[...document.querySelectorAll('[data-tamanos] button')].find(b => b.textContent.includes('3 por fila')).click(); true`);
+  await hasta(`Etiquetas.config.columnas === 3 && Etiquetas.ancho === 31.75 && !!document.querySelector('[data-fila-etq] .fila-etq__rollo')`);
+  const primera = await js(`document.querySelector('.plantilla-etq').dataset.plantilla`);
+  await js(`document.querySelector('.plantilla-etq[data-plantilla="qr"]').click(); true`);
+  await hasta(`!!document.querySelector('[data-copias-qr]') && !!document.querySelector('.qr-estado canvas') && document.querySelectorAll('[data-fila-etq] canvas').length === 3`);
+  await js(`__escribir(document.querySelector('[data-copias-qr]'), '4'); true`);
+  const vista3 = await js(`(async () => ({ total: document.querySelector('[data-total-etq]').textContent,
+    fila: [...document.querySelectorAll('[data-fila-etq] .fila-etq__rollo > *')].map(e => e.tagName), estado: document.querySelector('.qr-estado').textContent,
+    exacto: QR.aTexto(matrizQR()) === (await BESALU.etiquetas.config()).qrMatriz && matrizQR().length === 37 }))()`);
+  await captura('10b-etiquetas-solo-qr');
+  const txt3 = await imprimirYEsperar(2);
+  verificar('"Solo el QR" en el rollo de 3 por fila: el QR que mandó el negocio, 4 etiquetas = 2 filas de 101,7 mm',
+    primera === 'qr' && vista3.exacto && vista3.estado.includes('essentiagym.com') && vista3.estado.includes('Versión 5') &&
+    txt3.startsWith('SIZE 101.7 mm,25.4 mm\r\nGAP 3.2 mm,0 mm\r\n') && (txt3.match(/BITMAP 0,0,102,203,0,/g) || []).length === 2 && (txt3.match(/PRINT 1,1\r\n/g) || []).length === 2 &&
+    /4 etiquetas · 31,75 × 25,4 mm · 3 por fila · 2 filas \(la última con 2 espacios en blanco\)/.test(vista3.total) && vista3.fila.join() === 'CANVAS,CANVAS,CANVAS',
+    vista3.total);
+  await js(`__escribir(document.querySelector('[data-copias-qr]'), '6'); true`);
+  const txtQr = await imprimirYEsperar(1);
+  impresora3.close();
+  verificar('6 etiquetas del QR = una sola fila de 3 con 2 copias', (txtQr.match(/BITMAP 0,0,102,203,0,/g) || []).length === 1 && txtQr.trimEnd().endsWith('PRINT 1,2'), (txtQr.match(/PRINT 1,\d+/g) || []).join(' '));
+  // El rollo vuelve a 50 × 25 para lo que sigue
+  await js(`(async () => { Etiquetas.config = await BESALU.etiquetas.guardarConfig({ ancho: 50, alto: 25, columnas: 1 }); Etiquetas.ancho = 50; Etiquetas.alto = 25; Etiquetas.plantilla = 'marca'; })(); true`);
+  await esperar(200);
   await js('while (hayModal()) cerrarModal(); true');
 
   // ---- Usuarios: vendedores con su PIN, permisos, autorización y relevo de caja ----
